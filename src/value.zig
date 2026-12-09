@@ -379,11 +379,11 @@ fn StringMapValue(comptime T: type) ?type {
     const kv = @typeInfo(T.KV);
     if (kv != .@"struct") return null;
     var value_type: ?type = null;
-    inline for (kv.@"struct".fields) |field| {
-        if (std.mem.eql(u8, field.name, "key")) {
-            if (field.type != []const u8) return null;
-        } else if (std.mem.eql(u8, field.name, "value")) {
-            value_type = field.type;
+    inline for (kv.@"struct".field_names, kv.@"struct".field_types) |field_name, FieldType| {
+        if (std.mem.eql(u8, field_name, "key")) {
+            if (FieldType != []const u8) return null;
+        } else if (std.mem.eql(u8, field_name, "value")) {
+            value_type = FieldType;
         } else return null;
     }
     return value_type;
@@ -463,9 +463,9 @@ pub fn toZig(comptime T: type, allocator: std.mem.Allocator, value: Value) Error
         },
         .@"enum" => |en| switch (value) {
             .string => |s| {
-                inline for (en.fields) |field| {
-                    if (std.mem.eql(u8, field.name, s)) {
-                        return @enumFromInt(field.value);
+                inline for (en.field_names, en.field_values) |field_name, field_value| {
+                    if (std.mem.eql(u8, field_name, s)) {
+                        return @fromBackingInt(@intCast(field_value));
                     }
                 }
                 return error.TypeMismatch;
@@ -529,15 +529,15 @@ pub fn toZig(comptime T: type, allocator: std.mem.Allocator, value: Value) Error
                 else => return error.TypeMismatch,
             };
             if (members.len != 1) return error.TypeMismatch;
-            inline for (un.fields) |field| {
-                if (std.mem.eql(u8, field.name, members[0].key)) {
+            inline for (un.field_names, un.field_types) |field_name, FieldType| {
+                if (std.mem.eql(u8, field_name, members[0].key)) {
                     // Written as null by `fromZig`; anything else is data
                     // the field has nowhere to keep.
-                    if (field.type == void) {
+                    if (FieldType == void) {
                         if (members[0].value != .null) return error.TypeMismatch;
-                        return @unionInit(T, field.name, {});
+                        return @unionInit(T, field_name, {});
                     }
-                    return @unionInit(T, field.name, try toZig(field.type, allocator, members[0].value));
+                    return @unionInit(T, field_name, try toZig(FieldType, allocator, members[0].value));
                 }
             }
             return error.TypeMismatch;
@@ -606,9 +606,9 @@ pub fn deinitZig(comptime T: type, allocator: std.mem.Allocator, value: T) void 
         },
         .@"union" => |un| {
             if (un.tag_type == null) return;
-            inline for (un.fields) |field| {
-                if (value == @field(std.meta.Tag(T), field.name)) {
-                    return deinitZig(field.type, allocator, @field(value, field.name));
+            inline for (un.field_names, un.field_types) |field_name, FieldType| {
+                if (value == @field(std.meta.Tag(T), field_name)) {
+                    return deinitZig(FieldType, allocator, @field(value, field_name));
                 }
             }
         },
@@ -618,9 +618,9 @@ pub fn deinitZig(comptime T: type, allocator: std.mem.Allocator, value: T) void 
                 deinitStringMap(T, allocator, &copy);
                 return;
             }
-            inline for (st.fields) |field| {
+            inline for (st.field_names, st.field_types, st.field_attrs) |field_name, FieldType, attrs| {
                 // A `comptime` field was never allocated (see `toZigStruct`).
-                if (comptime !field.is_comptime) deinitZig(field.type, allocator, @field(value, field.name));
+                if (comptime !attrs.@"comptime") deinitZig(FieldType, allocator, @field(value, field_name));
             }
         },
         else => {},
@@ -679,10 +679,10 @@ fn cloneZig(comptime T: type, allocator: std.mem.Allocator, value: T) Error!T {
         },
         .@"union" => |un| {
             if (un.tag_type == null) return value;
-            inline for (un.fields) |field| {
-                if (value == @field(std.meta.Tag(T), field.name)) {
-                    if (field.type == void) return value;
-                    return @unionInit(T, field.name, try cloneZig(field.type, allocator, @field(value, field.name)));
+            inline for (un.field_names, un.field_types) |field_name, FieldType| {
+                if (value == @field(std.meta.Tag(T), field_name)) {
+                    if (FieldType == void) return value;
+                    return @unionInit(T, field_name, try cloneZig(FieldType, allocator, @field(value, field_name)));
                 }
             }
             return value;
@@ -702,17 +702,17 @@ fn cloneZig(comptime T: type, allocator: std.mem.Allocator, value: T) Error!T {
                 return out;
             }
             var out: T = value;
-            var initialized = [_]bool{false} ** st.fields.len;
+            var initialized: [st.field_names.len]bool = @splat(false);
             errdefer {
-                inline for (st.fields, 0..) |field, i| {
-                    if (initialized[i]) deinitZig(field.type, allocator, @field(out, field.name));
+                inline for (st.field_names, st.field_types, 0..) |field_name, FieldType, i| {
+                    if (initialized[i]) deinitZig(FieldType, allocator, @field(out, field_name));
                 }
             }
-            inline for (st.fields, 0..) |field, i| {
+            inline for (st.field_names, st.field_types, st.field_attrs, 0..) |field_name, FieldType, attrs, i| {
                 // A `comptime` field is fixed by the type; there is
                 // nothing to copy.
-                if (comptime !field.is_comptime) {
-                    @field(out, field.name) = try cloneZig(field.type, allocator, @field(value, field.name));
+                if (comptime !attrs.@"comptime") {
+                    @field(out, field_name) = try cloneZig(FieldType, allocator, @field(value, field_name));
                     initialized[i] = true;
                 }
             }
@@ -727,31 +727,31 @@ fn cloneZig(comptime T: type, allocator: std.mem.Allocator, value: T) Error!T {
 fn toZigStruct(comptime T: type, allocator: std.mem.Allocator, members: []const Value.Pair) Error!T {
     const st = @typeInfo(T).@"struct";
     var out: T = undefined;
-    var initialized = [_]bool{false} ** st.fields.len;
+    var initialized: [st.field_names.len]bool = @splat(false);
     errdefer {
-        inline for (st.fields, 0..) |field, i| {
-            if (initialized[i]) deinitZig(field.type, allocator, @field(out, field.name));
+        inline for (st.field_names, st.field_types, 0..) |field_name, FieldType, i| {
+            if (initialized[i]) deinitZig(FieldType, allocator, @field(out, field_name));
         }
     }
 
-    inline for (st.fields, 0..) |field, i| {
+    inline for (st.field_names, st.field_types, st.field_attrs, 0..) |field_name, FieldType, attrs, i| {
         // A `comptime` field is fixed by the type; there is nothing to
         // read into it.
-        if (comptime field.is_comptime) continue;
+        if (comptime attrs.@"comptime") continue;
         var found = false;
         for (members) |m| {
-            if (std.mem.eql(u8, m.key, field.name)) {
-                @field(out, field.name) = try toZig(field.type, allocator, m.value);
+            if (std.mem.eql(u8, m.key, field_name)) {
+                @field(out, field_name) = try toZig(FieldType, allocator, m.value);
                 initialized[i] = true;
                 found = true;
                 break;
             }
         }
         if (!found) {
-            if (field.defaultValue()) |d| {
-                @field(out, field.name) = try cloneZig(field.type, allocator, d);
-            } else if (@typeInfo(field.type) == .optional) {
-                @field(out, field.name) = null;
+            if (attrs.defaultValue(FieldType)) |d| {
+                @field(out, field_name) = try cloneZig(FieldType, allocator, d);
+            } else if (@typeInfo(FieldType) == .optional) {
+                @field(out, field_name) = null;
             } else {
                 return error.TypeMismatch;
             }
@@ -830,14 +830,14 @@ pub fn fromZig(allocator: std.mem.Allocator, value: anytype) Error!Value {
             // Externally tagged: one entry keyed by the active field.
             const members = try allocator.alloc(Value.Pair, 1);
             errdefer allocator.free(members);
-            inline for (un.fields) |field| {
-                if (value == @field(std.meta.Tag(T), field.name)) {
-                    const key = try allocator.dupe(u8, field.name);
+            inline for (un.field_names, un.field_types) |field_name, FieldType| {
+                if (value == @field(std.meta.Tag(T), field_name)) {
+                    const key = try allocator.dupe(u8, field_name);
                     errdefer allocator.free(key);
-                    const inner: Value = if (field.type == void)
+                    const inner: Value = if (FieldType == void)
                         .null
                     else
-                        try fromZig(allocator, @field(value, field.name));
+                        try fromZig(allocator, @field(value, field_name));
                     members[0] = .{ .key = key, .value = inner };
                     return .{ .mapping = members };
                 }
@@ -864,7 +864,7 @@ pub fn fromZig(allocator: std.mem.Allocator, value: anytype) Error!Value {
                 }
                 return .{ .mapping = members };
             }
-            const members = try allocator.alloc(Value.Pair, st.fields.len);
+            const members = try allocator.alloc(Value.Pair, st.field_names.len);
             var filled: usize = 0;
             errdefer {
                 for (members[0..filled]) |m| {
@@ -873,10 +873,10 @@ pub fn fromZig(allocator: std.mem.Allocator, value: anytype) Error!Value {
                 }
                 allocator.free(members);
             }
-            inline for (st.fields, 0..) |field, i| {
-                const key = try allocator.dupe(u8, field.name);
+            inline for (st.field_names, 0..) |field_name, i| {
+                const key = try allocator.dupe(u8, field_name);
                 errdefer allocator.free(key);
-                members[i] = .{ .key = key, .value = try fromZig(allocator, @field(value, field.name)) };
+                members[i] = .{ .key = key, .value = try fromZig(allocator, @field(value, field_name)) };
                 filled = i + 1;
             }
             return .{ .mapping = members };
@@ -1953,11 +1953,11 @@ test "a float target refuses what it cannot hold, and takes big integers" {
     try testing.expectEqual(@as(f64, 15), document_mod.parseCoreFloat("0o17").?);
     try testing.expectEqual(@as(f64, 0), document_mod.parseCoreFloat("0o000").?);
     const max_u66: u128 = (1 << 66) - 1;
-    try testing.expectEqual(@as(f64, @floatFromInt(max_u66)), document_mod.parseCoreFloat("0o" ++ "7" ** 22).?);
+    try testing.expectEqual(@as(f64, @floatFromInt(max_u66)), document_mod.parseCoreFloat("0o" ++ comptime repeatStr("7", 22)).?);
     const mixed: u128 = 0o1234567012345670123456701234567;
     try testing.expectEqual(@as(f64, @floatFromInt(mixed)), document_mod.parseCoreFloat("0o1234567012345670123456701234567").?);
-    try testing.expect(std.math.isInf(document_mod.parseCoreFloat("0o1" ++ "0" ** 342).?));
-    try testing.expect(!std.math.isInf(document_mod.parseCoreFloat("0o1" ++ "0" ** 340).?));
+    try testing.expect(std.math.isInf(document_mod.parseCoreFloat("0o1" ++ comptime repeatStr("0", 342)).?));
+    try testing.expect(!std.math.isInf(document_mod.parseCoreFloat("0o1" ++ comptime repeatStr("0", 340)).?));
 
     // Every width up to 128 bits, against Zig's own correctly rounded
     // integer conversion, in both radix spellings.
@@ -1978,7 +1978,7 @@ test "conversions cover the types the contract names" {
     // A non-exhaustive enum's unnamed value has no name: `@tagName` on it
     // panicked in ReleaseSafe.
     const NE = enum(u8) { a, b, _ };
-    try testing.expectError(error.TypeMismatch, fromZig(allocator, @as(NE, @enumFromInt(7))));
+    try testing.expectError(error.TypeMismatch, fromZig(allocator, @as(NE, @fromBackingInt(@intCast(7)))));
     const named = try fromZig(allocator, NE.b);
     defer freeValue(allocator, named);
     try testing.expectEqualStrings("b", named.string);
@@ -2020,4 +2020,14 @@ test "conversions cover the types the contract names" {
     const back = try fromZig(allocator, s);
     defer freeValue(allocator, back);
     try testing.expectEqual(@as(i64, 1), back.get("version").?.int);
+}
+
+fn repeatStr(comptime s: []const u8, comptime n: usize) *const [s.len * n]u8 {
+    comptime {
+        @setEvalBranchQuota(1000 + 2 * n);
+        var out: [s.len * n]u8 = undefined;
+        for (0..n) |i| @memcpy(out[i * s.len ..][0..s.len], s);
+        const final = out;
+        return &final;
+    }
 }

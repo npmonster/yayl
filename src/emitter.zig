@@ -3885,7 +3885,7 @@ fn sweepScalars(alphabet: []const u8, max_len: usize, styles: []const ScalarStyl
     defer arena.deinit();
     var buf: [8]u8 = undefined;
     std.debug.assert(max_len <= buf.len);
-    var digits = [_]usize{0} ** buf.len;
+    var digits: [buf.len]usize = @splat(0);
     for (0..max_len + 1) |len| {
         @memset(digits[0..len], 0);
         while (true) {
@@ -4235,8 +4235,8 @@ test "a key too long to be implicit is written as an explicit key" {
     // and the scanner refuses a longer one, so a longer key written bare
     // was output that does not parse. Counted in characters: 1024
     // two-byte characters are still an implicit key.
-    const long = "k" ** 1100;
-    const wide = "\u{00E9}" ** 1000;
+    const long: *const [1100]u8 = &@splat('k');
+    const wide = comptime repeatStr("\u{00E9}", 1000);
     for ([_][]const u8{ long, wide }) |text| {
         for ([_]bool{ false, true }) |flow| {
             var doc = Document.init(allocator);
@@ -4519,4 +4519,14 @@ fn mergeDropsAllocating(allocator: std.mem.Allocator) !void {
 
 test "allocation failures while merging a collection's tombstones leak nothing" {
     try std.testing.checkAllAllocationFailures(testing.allocator, mergeDropsAllocating, .{});
+}
+
+fn repeatStr(comptime s: []const u8, comptime n: usize) *const [s.len * n]u8 {
+    comptime {
+        @setEvalBranchQuota(1000 + 2 * n);
+        var out: [s.len * n]u8 = undefined;
+        for (0..n) |i| @memcpy(out[i * s.len ..][0..s.len], s);
+        const final = out;
+        return &final;
+    }
 }

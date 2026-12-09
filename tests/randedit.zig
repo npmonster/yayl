@@ -130,6 +130,7 @@ fn sameCoreType(x: *const Node, y: *const Node) bool {
 // Random material
 // ----------------------------------------------------------------------
 
+const long_repeated = repeatStr("long ", 30);
 const texts = [_][]const u8{
     "",       " ",        "x",         "hello world", "a: b",        "- x",    "# c",       "&a",
     "*a",     "!t",       "'",         "\"",          "---",         "...",    "x\n",       "\n",
@@ -138,7 +139,7 @@ const texts = [_][]const u8{
     "\u{E9}", "\u{4E2D}", "a\r\nb",    "key: [1, 2]", "? q",         "%TAG",   "@x",        "`x",
     "|",      ">",        "{",         "}",           "[",           "]",      ",",         ": ",
     "a #b",   "a# b",     "\\",        "\"q\"",       "'s'",         "a\x00b", "x\n\n",     "  x\n y",
-    "- - x",  "? - x",    "a\n---\nb", "\n---\n",     "long " ** 30,
+    "- - x",  "? - x",    "a\n---\nb", "\n---\n",     long_repeated,
 };
 const keys = [_][]const u8{ "mv", "new", "k", "a b", "x.y", "1", "", "null", "~", "- x", "*a", "&a", "on", "y", "[z]", "q\"r", "s'r" };
 const tags = [_][]const u8{ "!t", "!", "tag:yaml.org,2002:str", "tag:yaml.org,2002:int", "tag:example.com,2000:x", "!local", "tag:yaml.org,2002:map", "tag:yaml.org,2002:seq" };
@@ -589,4 +590,14 @@ pub fn main(init: std.process.Init) !void {
 fn usage() noreturn {
     std.debug.print("usage: zig build randedit -- [seed] [iterations] [steps]\n", .{});
     std.process.exit(2);
+}
+
+fn repeatStr(comptime s: []const u8, comptime n: usize) *const [s.len * n]u8 {
+    comptime {
+        @setEvalBranchQuota(1000 + 2 * n);
+        var out: [s.len * n]u8 = undefined;
+        for (0..n) |i| @memcpy(out[i * s.len ..][0..s.len], s);
+        const final = out;
+        return &final;
+    }
 }

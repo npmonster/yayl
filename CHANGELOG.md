@@ -5,6 +5,13 @@ series; APIs may still move, and anything that does is listed here.
 
 ## Unreleased
 
+### Changed
+
+- Zig 0.17.1 support: the minimum Zig version is now 0.17.1. Reflection
+  uses the new `@typeInfo` field/error-name slices, the removed `**`
+  operator is replaced by `@splat` or a comptime helper, and build steps
+  forward `--` arguments with `addPassthruArgs`. Behaviour is unchanged.
+
 ## 0.20.2 — 2026-10-07
 
 ### Fixed

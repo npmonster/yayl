@@ -65,7 +65,7 @@ pub const max_bytes_default: usize = 64 << 20; // 64 MiB
 /// check compare 0o100600 against 0o600. Windows attributes pass through.
 fn permissionBits(p: std.Io.File.Permissions) std.Io.File.Permissions {
     if (comptime builtin.os.tag == .windows) return p;
-    return @enumFromInt(@as(u32, @intFromEnum(p)) & 0o7777);
+    return @fromBackingInt(@intCast(@as(u32, @backingInt(p)) & 0o7777));
 }
 
 /// The mode to create a temp file with: restrictive, so there is never a
@@ -74,7 +74,7 @@ fn permissionBits(p: std.Io.File.Permissions) std.Io.File.Permissions {
 /// attributes are not modes, so the default stands there.
 fn restrictivePermissions() std.Io.File.Permissions {
     if (comptime builtin.os.tag == .windows) return .default_file;
-    return @enumFromInt(0o600);
+    return @fromBackingInt(@intCast(0o600));
 }
 
 /// I/O failures plus the parse-error vocabulary the document layer can
@@ -278,7 +278,7 @@ test "bounded read rejects oversized input" {
     const io = threaded.io();
 
     const path = "zig-out-test-big.yaml";
-    try writeBytesAtomic(io, path, "a: 1\n" ** 4);
+    try writeBytesAtomic(io, path, comptime repeatStr("a: 1\n", 4));
     defer std.Io.Dir.cwd().deleteFile(io, path) catch {};
     try testing.expectError(error.StreamTooLong, readFile(allocator, io, path, 4));
 }
@@ -389,7 +389,7 @@ test "atomic write preserves the target's permissions" {
         // write), so relying on createFile's mode narrowed it to 0o644.
         // fchmod ignores the umask, which is why the fix uses it.
         const modes = [_]std.Io.File.Permissions{
-            @enumFromInt(0o600), @enumFromInt(0o666), @enumFromInt(0o640),
+            @fromBackingInt(@intCast(0o600)), @fromBackingInt(@intCast(0o666)), @fromBackingInt(@intCast(0o640)),
         };
         for (modes) |want| {
             {
@@ -484,7 +484,7 @@ test "an atomic write does not lengthen the file name" {
 
     // The temp file was named `path` plus `.yayl-tmp-NNN`, so a 250-byte
     // name -- legal, and creatable directly -- failed with NameTooLong.
-    const name = "zig-out-test-" ++ "n" ** 232 ++ ".yaml";
+    const name = "zig-out-test-" ++ comptime repeatStr("n", 232) ++ ".yaml";
     try testing.expectEqual(@as(usize, 250), name.len);
     {
         var f = try cwd.createFile(io, name, .{});
@@ -495,4 +495,14 @@ test "an atomic write does not lengthen the file name" {
     const round = try readFile(allocator, io, name, max_bytes_default);
     defer allocator.free(round);
     try testing.expectEqualStrings("a: 1\n", round);
+}
+
+fn repeatStr(comptime s: []const u8, comptime n: usize) *const [s.len * n]u8 {
+    comptime {
+        @setEvalBranchQuota(1000 + 2 * n);
+        var out: [s.len * n]u8 = undefined;
+        for (0..n) |i| @memcpy(out[i * s.len ..][0..s.len], s);
+        const final = out;
+        return &final;
+    }
 }
