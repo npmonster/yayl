@@ -95,7 +95,7 @@ pub fn build(b: *std.Build) void {
         }),
     });
     const run_randedit = b.addRunArtifact(randedit_exe);
-    if (b.args) |args| run_randedit.addArgs(args);
+    run_randedit.addPassthruArgs();
     const randedit_step = b.step("randedit", "Randomized edit differential (seed, iterations, steps via --)");
     randedit_step.dependOn(&run_randedit.step);
 
@@ -110,7 +110,7 @@ pub fn build(b: *std.Build) void {
         }),
     });
     const run_compat = b.addRunArtifact(compat_exe);
-    if (b.args) |args| run_compat.addArgs(args);
+    run_compat.addPassthruArgs();
     b.step("libyaml-compat", "Generate edited documents for the libyaml compatibility gate").dependOn(&run_compat.step);
 
     // Event-tree dump CLI for the libfyaml differential harness
@@ -179,7 +179,7 @@ pub fn build(b: *std.Build) void {
     const fuzz_step = b.step("fuzz", "Run the deterministic fuzz harness (seed, iterations via --)");
     fuzz_step.dependOn(&fuzz_install.step);
     var fuzz_run = b.addRunArtifact(fuzz_exe);
-    if (b.args) |args| fuzz_run.addArgs(args);
+    fuzz_run.addPassthruArgs();
     fuzz_step.dependOn(&fuzz_run.step);
 
     // Examples: small compile-checked programs (see examples/). yq_lite is

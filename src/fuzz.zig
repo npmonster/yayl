@@ -52,7 +52,7 @@ const seed_corpus = [_][]const u8{
     "- \n- \n-\n",
     "tab\tseparated: value\nafter: 1\n",
     "lit: |2\n   indented\nfold: >-\n  stripped\n",
-    "k: value\n" ** 4,
+    repeatStr("k: value\n", 4),
 };
 
 /// Mutations aimed at parser stress: byte flips (including structural
@@ -585,8 +585,8 @@ fn writeAllDocs(allocator: std.mem.Allocator, docs: []const yaml.Document) ![]u8
 const Declared = yaml.YamlError || yaml.value.Error || yaml.schema.Error || yaml.edit.Error;
 
 fn isDeclared(err: anyerror) bool {
-    inline for (@typeInfo(Declared).error_set.?) |e| {
-        if (std.mem.eql(u8, e.name, @errorName(err))) return true;
+    inline for (@typeInfo(Declared).error_set.error_names.?) |name| {
+        if (std.mem.eql(u8, name, @errorName(err))) return true;
     }
     return false;
 }
@@ -754,4 +754,14 @@ pub fn main(init: std.process.Init) !void {
         }
     }
     try runLong(init.gpa, init.io, seed, iterations);
+}
+
+fn repeatStr(comptime s: []const u8, comptime n: usize) *const [s.len * n]u8 {
+    comptime {
+        @setEvalBranchQuota(1000 + 2 * n);
+        var out: [s.len * n]u8 = undefined;
+        for (0..n) |i| @memcpy(out[i * s.len ..][0..s.len], s);
+        const final = out;
+        return &final;
+    }
 }
